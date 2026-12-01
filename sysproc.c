@@ -123,3 +123,23 @@ sys_swapslots(void)
 {
   return swapslots();
 }
+
+long
+sys_swappolicy(void)
+{
+  int p;
+
+  if(argint(0, &p) < 0)
+    return -1;
+  return swappolicy(p);
+}
+
+long
+sys_pickcheck(void)
+{
+  int p;
+
+  if(argint(0, &p) < 0)
+    return -1;
+  return pickcheck(p);
+}

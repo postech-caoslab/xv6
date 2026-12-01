@@ -143,6 +143,8 @@ extern long sys_uptime(void);
 extern long sys_swapstat(void);
 extern long sys_freemem(void);
 extern long sys_swapslots(void);
+extern long sys_swappolicy(void);
+extern long sys_pickcheck(void);
 
 static long (*syscalls[])(void) = {
 [SYS_fork]    sys_fork,
@@ -170,6 +172,8 @@ static long (*syscalls[])(void) = {
 [SYS_swapstat] sys_swapstat,
 [SYS_freemem] sys_freemem,
 [SYS_swapslots] sys_swapslots,
+[SYS_swappolicy] sys_swappolicy,
+[SYS_pickcheck] sys_pickcheck,
 };
 
 void

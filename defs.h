@@ -180,6 +180,12 @@ void            uartinit(void);
 void            uartintr(void);
 void            uartputc(int);
 
+// policy.c
+int             swappolicy(int);
+
+// pickcheck.c
+int             pickcheck(int);
+
 // swap.c
 void            swapinit(void);
 int             swap_out(void);

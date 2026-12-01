@@ -13,7 +13,9 @@ OBJS = \
 	main.o\
 	mp.o\
 	picirq.o\
+	pickcheck.o\
 	pipe.o\
+	policy.o\
 	proc.o\
 	sleeplock.o\
 	spinlock.o\
@@ -150,6 +152,11 @@ _%: %.o $(ULIB)
 	$(OBJDUMP) -S $@ > $*.asm
 	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $*.sym
 
+# policytest2, policytest3: policytest.c built once per quiz (QUIZ=2, QUIZ=3), so that
+# each test runs without arguments (the judge: make qemu-nox init=policytest2)
+policytest%.o: policytest.c
+	$(CC) $(CFLAGS) -DQUIZ=$* -c -o $@ policytest.c
+
 _forktest: forktest.o $(ULIB)
 	# forktest has less library code linked in - needs to be small
 	# in order to be able to max out the proc table.
@@ -175,14 +182,18 @@ UPROGS=\
 	_ln\
 	_ls\
 	_mkdir\
+	_policytest2\
+	_policytest3\
 	_rm\
 	_sh\
 	_shutdown\
 	_sleep\
 	_stressfs\
 	_swaptest\
+	_swapcheck\
 	_usertests\
 	_wc\
+	_wl\
 	_zombie\
 	_memtest\
 

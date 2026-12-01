@@ -21,6 +21,8 @@ int chdir(const char*);
 int swapstat(int*, int*);
 int freemem(void);
 int swapslots(void);
+int swappolicy(int);
+int pickcheck(int);
 int dup(int);
 int getpid(void);
 char* sbrk(int);

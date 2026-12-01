@@ -24,3 +24,5 @@
 #define SYS_swapstat 23
 #define SYS_freemem  24
 #define SYS_swapslots 25
+#define SYS_swappolicy 26
+#define SYS_pickcheck 27
