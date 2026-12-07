@@ -19,3 +19,6 @@ mkfs
 
 initrc
 *.log
+*.patch
+geom.h
+ftltest.h

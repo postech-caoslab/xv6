@@ -1,9 +1,26 @@
+# The sizes of the file system and the flash device.  make writes them to geom.h.
+#   FSSIZE        blocks of the file system
+#   FLASH_NPAGES  pages of the flash device (flash.img)
+#   PAGES_PER_EB  pages per erase block
+FSSIZE       := 14336
+FLASH_NPAGES := 16384
+PAGES_PER_EB := 32
+GEOM := $(shell printf '// geom.h -- made by the Makefile\n\043define FSSIZE       %s\n\043define FLASH_NPAGES %s\n\043define PAGES_PER_EB %s\n' \
+	$(FSSIZE) $(FLASH_NPAGES) $(PAGES_PER_EB) > geom.tmp; \
+	cmp -s geom.tmp geom.h || cp geom.tmp geom.h; rm -f geom.tmp)
+
 OBJS = \
 	bio.o\
 	console.o\
 	exec.o\
 	file.o\
+	flash.o\
 	fs.o\
+	ftl_kit.o\
+	ftl_direct.o\
+	ftlcheck.o\
+	ftlcases_direct.o\
+	ftlwork.o\
 	ide.o\
 	ioapic.o\
 	kalloc.o\
@@ -88,6 +105,8 @@ BOOTLDFLAGS = -m elf_i386 $(LDWARNFLAGS)
 
 # Kernel objects need the kernel code model; user programs use the default.
 $(OBJS): CFLAGS += $(KCFLAGS)
+# The skeleton declares variables that it does not use yet.
+ftl_direct.o: CFLAGS += -Wno-unused-variable -Wno-unused-but-set-variable
 
 xv6.img: bootblock kernel
 	cat bootblock kernel > xv6.img
@@ -153,7 +172,7 @@ _forktest: forktest.o $(ULIB)
 	$(LD) $(LDFLAGS) -S -N -e main -Ttext 0 -o _forktest forktest.o ulib.o usys.o
 	$(OBJDUMP) -S _forktest > forktest.asm
 
-mkfs: mkfs.c fs.h
+mkfs: mkfs.c fs.h param.h geom.h
 	gcc -Werror -Wall -o mkfs mkfs.c
 
 # Prevent deletion of intermediate files, e.g. cat.o, after first build, so
@@ -186,18 +205,42 @@ UPROGS=\
 # init runs that program once and then powers the machine off.  Plain
 # "make qemu" leaves it empty, so init starts the usual shell.
 .PHONY: force
+# make dmtest1 .. dmtest4: one quiz of the direct-mapped FTL at boot.  Quiz 4
+# is the workload on Quiz 1-3.  make dmtest: all quizzes.  The kernel runs the
+# test and powers off.  The judge runs the same tests in its usual form:
+# make qemu-nox init=dmtest1 is make dmtest1.
+ifneq ($(filter dmtest%,$(init)),)
+FTLTEST := $(or $(patsubst dmtest%,%,$(init)),0)
+endif
+FTLTEST ?= -1
+FTLT := $(shell printf '\043define FTLTEST %s\n' $(FTLTEST) > ftltest.tmp; \
+	cmp -s ftltest.tmp ftltest.h || cp ftltest.tmp ftltest.h; rm -f ftltest.tmp)
+
+# A build that fails also ends with FAIL.
+dmtest:
+	@$(MAKE) --no-print-directory qemu-nox FTLTEST=0 || echo FAIL
+dmtest1 dmtest2 dmtest3 dmtest4:
+	@$(MAKE) --no-print-directory qemu-nox FTLTEST=$(subst dmtest,,$@) || echo FAIL
+
+.PHONY: dmtest dmtest1 dmtest2 dmtest3 dmtest4
+
 initrc: force
 	@echo "$(init)" | cmp -s - $@ || echo "$(init)" > $@
 
 fs.img: mkfs README initrc $(UPROGS)
 	./mkfs fs.img README initrc $(UPROGS)
 
+# flash.img: the flash device, a fresh copy of fs.img every time QEMU starts.
+flash.img: fs.img force
+	@dd if=/dev/zero of=flash.img bs=512 count=$(FLASH_NPAGES) 2>/dev/null
+	@dd if=fs.img of=flash.img conv=notrunc 2>/dev/null
+
 -include *.d
 
 clean: 
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*.o *.d *.asm *.sym vectors.S bootblock entryother \
-	initcode initcode.out kernel xv6.img fs.img kernelmemfs \
+	initcode initcode.out kernel xv6.img fs.img flash.img geom.h ftltest.h kernelmemfs \
 	xv6memfs.img mkfs initrc .gdbinit \
 	$(UPROGS)
 
@@ -226,25 +269,25 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 ifndef CPUS
 CPUS := 2
 endif
-QEMUOPTS = -drive file=fs.img,index=1,media=disk,format=raw -drive file=xv6.img,index=0,media=disk,format=raw -smp sockets=$(CPUS) -m 512 $(QEMUEXTRA)
+QEMUOPTS = -drive file=flash.img,index=1,media=disk,format=raw -drive file=xv6.img,index=0,media=disk,format=raw -smp sockets=$(CPUS) -m 512 $(QEMUEXTRA)
 
-qemu: fs.img xv6.img
+qemu: flash.img xv6.img
 	$(QEMU) -serial mon:stdio $(QEMUOPTS)
 
 qemu-memfs: xv6memfs.img
 	$(QEMU) -drive file=xv6memfs.img,index=0,media=disk,format=raw -smp $(CPUS) -m 256
 
-qemu-nox: fs.img xv6.img
+qemu-nox: flash.img xv6.img
 	$(QEMU) -nographic $(QEMUOPTS)
 
 .gdbinit: .gdbinit.tmpl
 	sed "s/localhost:1234/localhost:$(GDBPORT)/" < $^ > $@
 
-qemu-gdb: fs.img xv6.img .gdbinit
+qemu-gdb: flash.img xv6.img .gdbinit
 	@echo "*** Now run 'gdb'." 1>&2
 	$(QEMU) -serial mon:stdio $(QEMUOPTS) -S $(QEMUGDB)
 
-qemu-nox-gdb: fs.img xv6.img .gdbinit
+qemu-nox-gdb: flash.img xv6.img .gdbinit
 	@echo "*** Now run 'gdb'." 1>&2
 	$(QEMU) -nographic $(QEMUOPTS) -S $(QEMUGDB)
 

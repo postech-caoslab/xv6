@@ -5,6 +5,7 @@
 #include "mmu.h"
 #include "proc.h"
 #include "x86.h"
+#include "ftltest.h"   // FTLTEST (made by the Makefile)
 
 static void startothers(void);
 static void mpmain(void)  __attribute__((noreturn));
@@ -32,8 +33,12 @@ main(void)
   binit();         // buffer cache
   fileinit();      // file table
   ideinit();       // disk
+  flashinit();     // flash device on the disk (flash.img)
+  ftlinit();       // FTL (ftl_direct.c) between the file system and the flash device
   startothers();   // start other processors
   kinit2(P2V(4*1024*1024), P2V(PHYSTOP)); // must come after startothers()
+  if(FTLTEST >= 0)
+    ftltest_boot(FTLTEST);  // make dmtest, make dmtest1 .. dmtest4
   userinit();      // first user process
   mpmain();        // finish this processor's setup
 }

@@ -14,6 +14,7 @@
 #include "mmu.h"
 #include "proc.h"
 #include "x86.h"
+#include "ftltest.h"   // FTLTEST (made by the Makefile)
 
 static void consputc(int);
 
@@ -121,6 +122,11 @@ panic(char *s)
   getcallerpcs(__builtin_frame_address(0), pcs);
   for(i=0; i<10; i++)
     cprintf(" %p", pcs[i]);
+  if(FTLTEST >= 0){             // make dmtestN: a panic fails the test, QEMU powers off
+    cprintf("\nFAIL\n");
+    outw(0x604, 0x2000);
+    outw(0xB004, 0x2000);
+  }
   panicked = 1; // freeze other CPU
   for(;;)
     ;

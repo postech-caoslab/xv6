@@ -54,6 +54,20 @@ int             readi(struct inode*, char*, uint, uint);
 void            stati(struct inode*, struct stat*);
 int             writei(struct inode*, char*, uint, uint);
 
+// flash.c
+void            flashinit(void);
+int             flash_programmed(uint);
+
+// ftl_kit.c
+void            ftlinit(void);
+void            ftlrw(struct buf*);
+void            ftl_lock(void);
+void            ftl_unlock(void);
+
+// ftlcheck.c
+int             ftlcheck(int);
+void            ftltest_boot(int);
+
 // ide.c
 void            ideinit(void);
 void            ideintr(void);

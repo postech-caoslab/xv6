@@ -100,7 +100,7 @@ bread(uint dev, uint blockno)
 
   b = bget(dev, blockno);
   if((b->flags & B_VALID) == 0) {
-    iderw(b);
+    ftlrw(b);
   }
   return b;
 }
@@ -112,7 +112,7 @@ bwrite(struct buf *b)
   if(!holdingsleep(&b->lock))
     panic("bwrite");
   b->flags |= B_DIRTY;
-  iderw(b);
+  ftlrw(b);
 }
 
 // Replace a full block without reading its old contents.
