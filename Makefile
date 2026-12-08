@@ -3,7 +3,11 @@ OBJS = \
 	console.o\
 	exec.o\
 	file.o\
+	flash.o\
 	fs.o\
+	ftl_kit.o\
+	ftl_log.o\
+	ftlunit.o\
 	ide.o\
 	ioapic.o\
 	kalloc.o\
@@ -72,6 +76,7 @@ AS = $(TOOLPREFIX)gas
 LD = $(TOOLPREFIX)ld
 OBJCOPY = $(TOOLPREFIX)objcopy
 OBJDUMP = $(TOOLPREFIX)objdump
+NM = $(TOOLPREFIX)nm
 CFLAGS = -fno-pic -fno-pie -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m64 -march=x86-64 -Werror -fno-omit-frame-pointer -fcf-protection=none -mno-mmx -mno-sse -mno-sse2 -Wno-array-bounds -Wno-infinite-recursion
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 # The kernel is linked in the top 2GB of the address space and must not
@@ -88,6 +93,8 @@ BOOTLDFLAGS = -m elf_i386 $(LDWARNFLAGS)
 
 # Kernel objects need the kernel code model; user programs use the default.
 $(OBJS): CFLAGS += $(KCFLAGS)
+# The skeleton declares variables that it does not use yet.
+ftl_log.o: CFLAGS += -Wno-unused-variable -Wno-unused-but-set-variable
 
 xv6.img: bootblock kernel
 	cat bootblock kernel > xv6.img
@@ -117,7 +124,7 @@ initcode: initcode.S
 	$(OBJCOPY) -S -O binary initcode.out initcode
 	$(OBJDUMP) -S initcode.o > initcode.asm
 
-kernel: $(OBJS) entry.o entryother initcode kernel.ld
+kernel: $(OBJS) entry.o entryother initcode kernel.ld ftl_log.ok
 	$(LD) $(LDFLAGS) -T kernel.ld -o kernel entry.o $(OBJS) -b binary initcode entryother
 	$(OBJDUMP) -S kernel > kernel.asm
 	$(OBJDUMP) -t kernel | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > kernel.sym
@@ -153,7 +160,7 @@ _forktest: forktest.o $(ULIB)
 	$(LD) $(LDFLAGS) -S -N -e main -Ttext 0 -o _forktest forktest.o ulib.o usys.o
 	$(OBJDUMP) -S _forktest > forktest.asm
 
-mkfs: mkfs.c fs.h
+mkfs: mkfs.c fs.h param.h geom.h
 	gcc -Werror -Wall -o mkfs mkfs.c
 
 # Prevent deletion of intermediate files, e.g. cat.o, after first build, so
@@ -170,6 +177,7 @@ UPROGS=\
 	_init\
 	_kill\
 	_ln\
+	_logtest\
 	_ls\
 	_mkdir\
 	_rm\
@@ -192,14 +200,68 @@ initrc: force
 fs.img: mkfs README initrc $(UPROGS)
 	./mkfs fs.img README initrc $(UPROGS)
 
+# The flash medium that QEMU runs on.  Every run starts from a fresh copy
+# of fs.img: a run reprograms flash pages, and the device state that says
+# which pages are programmed is not saved across boots (see flash.c).
+flash.img: fs.img force
+	cp fs.img flash.img
+
+# The flash geometry (geom.h, included by param.h): make GEOM=small builds
+# for the small device the tests also use.  geom.h is rewritten only when the
+# geometry changes, and everything that depends on it is then rebuilt.
+GEOM = standard
+ifeq ($(GEOM),standard)
+GEOM_SIZES = 14336 16384 32
+else ifeq ($(GEOM),small)
+GEOM_SIZES = 3584 4096 16
+else
+$(error GEOM must be standard or small)
+endif
+HASH := \#
+GEOMH = // geom.h -- made by the Makefile (GEOM=$(GEOM)).  DO NOT EDIT.\n$(HASH)define FSSIZE       $(word 1,$(GEOM_SIZES))\n$(HASH)define FLASH_NPAGES $(word 2,$(GEOM_SIZES))\n$(HASH)define PAGES_PER_EB $(word 3,$(GEOM_SIZES))\n
+$(shell printf '$(GEOMH)' | cmp -s - geom.h || printf '$(GEOMH)' > geom.h)
+
+# The GC victim policy the kernel boots with: make qemu-nox POLICY=fifo.
+# POLICY=simple is the kit's simple policy (for trying gc() before FIFO
+# and greedy are written).
+# (A program can switch later with ftlpolicy().)
+POLICY = greedy
+gcpolicy.h: force
+	@echo '#define BOOT_GC_POLICY "$(POLICY)"' | cmp -s - $@ || echo '#define BOOT_GC_POLICY "$(POLICY)"' > $@
+ftl_kit.o: gcpolicy.h
+
+# make logtest-check builds the kernel with UNIT=n: it tests TODO n at boot
+# and powers off (see ftlunit.c).  UNIT=0 (the default) is a normal kernel.
+UNIT = 0
+ftlunit.h: force
+	@echo '#define FTLUNIT $(UNIT)' | cmp -s - $@ || echo '#define FTLUNIT $(UNIT)' > $@
+ftl_kit.o: ftlunit.h
+
+# The tests (see ftlrun.sh).  make logtest-check [TEST=n] checks TODO n
+# (n = 1..8; all of them without TEST) on its own, with no score.
+# make logtest1, make logtest2: the graded tests test1 and test2 (what the
+# judge runs).
+logtest-check:
+	@sh ftlrun.sh check $(TEST)
+logtest1 logtest2:
+	@sh ftlrun.sh main test$(subst logtest,,$@)
+.PHONY: logtest-check logtest1 logtest2
+
+# ftl_log.c is the file students submit.  Check that it uses only what
+# an FTL may use before the kernel is linked (see student-check.sh).
+ftl_log.ok: ftl_log.o student-check.sh
+	@NM='$(NM)' sh student-check.sh ftl_log.c ftl_log.o
+	@touch ftl_log.ok
+
 -include *.d
 
 clean: 
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*.o *.d *.asm *.sym vectors.S bootblock entryother \
-	initcode initcode.out kernel xv6.img fs.img kernelmemfs \
-	xv6memfs.img mkfs initrc .gdbinit \
+	initcode initcode.out kernel xv6.img fs.img flash.img kernelmemfs \
+	xv6memfs.img mkfs initrc .gdbinit ftl_log.ok gcpolicy.h ftlunit.h geom.h \
 	$(UPROGS)
+	rm -rf ftlout
 
 # make a printout
 FILES = $(shell grep -v '^\#' runoff.list)
@@ -226,25 +288,29 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 ifndef CPUS
 CPUS := 2
 endif
-QEMUOPTS = -drive file=fs.img,index=1,media=disk,format=raw -drive file=xv6.img,index=0,media=disk,format=raw -smp sockets=$(CPUS) -m 512 $(QEMUEXTRA)
+QEMUOPTS = -drive file=flash.img,index=1,media=disk,format=raw -drive file=xv6.img,index=0,media=disk,format=raw -smp sockets=$(CPUS) -m 512 $(QEMUEXTRA)
 
-qemu: fs.img xv6.img
+qemu: flash.img xv6.img
 	$(QEMU) -serial mon:stdio $(QEMUOPTS)
 
 qemu-memfs: xv6memfs.img
 	$(QEMU) -drive file=xv6memfs.img,index=0,media=disk,format=raw -smp $(CPUS) -m 256
 
-qemu-nox: fs.img xv6.img
+qemu-nox: flash.img xv6.img
 	$(QEMU) -nographic $(QEMUOPTS)
+
+# The command of make qemu-nox (ftlrun.sh runs QEMU itself, to stop it).
+qemu-nox-cmd:
+	@echo $(QEMU) -nographic $(QEMUOPTS)
 
 .gdbinit: .gdbinit.tmpl
 	sed "s/localhost:1234/localhost:$(GDBPORT)/" < $^ > $@
 
-qemu-gdb: fs.img xv6.img .gdbinit
+qemu-gdb: flash.img xv6.img .gdbinit
 	@echo "*** Now run 'gdb'." 1>&2
 	$(QEMU) -serial mon:stdio $(QEMUOPTS) -S $(QEMUGDB)
 
-qemu-nox-gdb: fs.img xv6.img .gdbinit
+qemu-nox-gdb: flash.img xv6.img .gdbinit
 	@echo "*** Now run 'gdb'." 1>&2
 	$(QEMU) -nographic $(QEMUOPTS) -S $(QEMUGDB)
 

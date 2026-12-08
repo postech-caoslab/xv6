@@ -1,0 +1,10 @@
+# ftlref/expected -- what the reference FTL does on each graded run.  DO NOT MODIFY.
+# run  seqhash  host-writes  programs  erases  free-blocks  hash  WAF
+test1-seq-greedy 62499405 8007 8007 0 229 A51B5E72 1.00
+test1-rand-greedy EC3BA0F9 10007 10007 0 167 A23721A5 1.00
+hotcold-fifo 18B623BF 43307 241043 7058 5 1972E299 7.59
+hotcold-greedy 18B623BF 43307 43307 880 6 A8BD13CB 1.00
+random-fifo 96E07AD7 38007 48756 1049 5 A9D31BF3 1.35
+random-greedy 96E07AD7 38007 44502 918 7 B90FA90E 1.21
+small-random-fifo D471D9BA 7407 10468 470 7 A14EE5C5 1.51
+small-random-greedy D471D9BA 7407 8106 320 5 69C74C4F 1.11

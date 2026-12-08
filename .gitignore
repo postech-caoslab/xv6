@@ -18,4 +18,10 @@ mkfs
 .vscode
 
 initrc
+ftl_log.ok
+gcpolicy.h
+ftlunit.h
+geom.h
+ftlout/
 *.log
+*.patch

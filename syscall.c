@@ -121,6 +121,11 @@ argstr(int n, char **pp)
 extern long sys_chdir(void);
 extern long sys_close(void);
 extern long sys_shutdown(void);
+extern long sys_ftlwrite(void);
+extern long sys_ftlread(void);
+extern long sys_ftlstat(void);
+extern long sys_ftlcheck(void);
+extern long sys_ftlpolicy(void);
 extern long sys_dup(void);
 extern long sys_exec(void);
 extern long sys_exit(void);
@@ -164,6 +169,11 @@ static long (*syscalls[])(void) = {
 [SYS_mkdir]   sys_mkdir,
 [SYS_close]   sys_close,
 [SYS_shutdown] sys_shutdown,
+[SYS_ftlwrite] sys_ftlwrite,
+[SYS_ftlread]  sys_ftlread,
+[SYS_ftlstat]  sys_ftlstat,
+[SYS_ftlcheck] sys_ftlcheck,
+[SYS_ftlpolicy] sys_ftlpolicy,
 };
 
 void

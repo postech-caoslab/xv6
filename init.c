@@ -6,40 +6,46 @@
 #include "fcntl.h"
 
 char *shargv[] = { "sh", 0 };
-char initprog[64];
+char initline[128];
+char *initargv[16];
 
-// /initrc, if it exists and is non-empty, names a program to run once
-// instead of the shell.  ("init" itself is taken by this binary, so the
-// file is called initrc.)  Returns 1 if a program was named.
+// /initrc, if it exists and is non-empty, holds a command to run once
+// instead of the shell: a program and its arguments, separated by spaces
+// ("init" itself is taken by this binary, so the file is called initrc).
+// Splits it into initargv[]; returns the number of words.
 int
 readinitrc(void)
 {
-  int fd, n, i;
+  int fd, n, i, argc;
 
   if((fd = open("initrc", O_RDONLY)) < 0)
     return 0;
-  n = read(fd, initprog, sizeof(initprog) - 1);
+  n = read(fd, initline, sizeof(initline) - 1);
   close(fd);
   if(n <= 0)
     return 0;
-  initprog[n] = 0;
+  initline[n] = 0;
 
-  // Keep the first whitespace-delimited word.
-  for(i = 0; initprog[i]; i++){
-    if(initprog[i] == ' ' || initprog[i] == '\t' || initprog[i] == '\n'
-       || initprog[i] == '\r'){
-      initprog[i] = 0;
+  argc = 0;
+  for(i = 0; initline[i] && argc < 15; ){
+    while(initline[i] == ' ' || initline[i] == '\t' || initline[i] == '\n' || initline[i] == '\r')
+      initline[i++] = 0;
+    if(initline[i] == 0)
       break;
-    }
+    initargv[argc++] = &initline[i];
+    while(initline[i] && initline[i] != ' ' && initline[i] != '\t' &&
+          initline[i] != '\n' && initline[i] != '\r')
+      i++;
   }
-  return initprog[0] != 0;
+  initargv[argc] = 0;
+  return argc;
 }
 
-// Run prog once, wait for it, then power the machine off.
+// Run the command once, wait for it, then power the machine off.
 void
-runinit(char *prog)
+runinit(char **argv)
 {
-  char *argv[] = { prog, 0 };
+  char *prog = argv[0];
   int pid, wpid;
 
   printf(1, "init: starting %s\n", prog);
@@ -72,8 +78,8 @@ main(void)
   dup(0);  // stdout
   dup(0);  // stderr
 
-  if(readinitrc())
-    runinit(initprog);
+  if(readinitrc() > 0)
+    runinit(initargv);
 
   for(;;){
     printf(1, "init: starting sh\n");

@@ -1,6 +1,7 @@
 struct buf;
 struct context;
 struct file;
+struct flashstat;
 struct inode;
 struct pipe;
 struct proc;
@@ -34,6 +35,26 @@ void            fileinit(void);
 int             fileread(struct file*, char*, int n);
 int             filestat(struct file*, struct stat*);
 int             filewrite(struct file*, char*, int n);
+
+// flash.c (the FTL's interface to the device is in flash.h)
+void            flashinit(void);
+int             flash_programmed(uint);
+void            flash_getstat(struct flashstat*);
+void            flash_hostwrite(void);
+void            flash_guardreset(void);
+
+// ftl_kit.c (the FTL's interface is in ftl_log.h)
+void            ftlinit(void);
+void            ftlrw(struct buf*);
+void            ftlunit_reset(void);
+void            ftlunit_setfree(const uint*, int);
+int             ftlunit_getfree(uint*);
+uint            ftlunit_statehash(void);
+int             ftlunit_check(void);
+int             ftlunit_logpush(uint*, int);
+
+// ftlunit.c (make logtest-check)
+void            ftlunit_run(int);
 
 // fs.c
 void            readsb(int dev, struct superblock *sb);

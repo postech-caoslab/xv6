@@ -10,5 +10,10 @@
 #define MAXOPBLOCKS  10  // max # of blocks any FS op writes
 #define LOGSIZE      (MAXOPBLOCKS*3)  // max data blocks in on-disk log
 #define NBUF         (MAXOPBLOCKS*3)  // size of disk block cache
-#define FSSIZE       1000  // size of file system in blocks
+#include "geom.h"          // the flash geometry, made by the Makefile (make GEOM=standard|small):
+                           //   FSSIZE        size of the file system in blocks (what the FS sees)
+                           //   FLASH_NPAGES  physical flash pages: FSSIZE + 12.5% over-provisioning
+                           //   PAGES_PER_EB  pages in one erase block
+                           // standard: 14336 / 16384 / 32;  small: 3584 / 4096 / 16
+#define NINIT         1024  // flash pages [0, NINIT) hold the mkfs image at boot
 

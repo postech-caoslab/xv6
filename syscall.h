@@ -21,3 +21,8 @@
 #define SYS_mkdir  20
 #define SYS_close  21
 #define SYS_shutdown 22
+#define SYS_ftlwrite 23
+#define SYS_ftlread  24
+#define SYS_ftlstat  25
+#define SYS_ftlcheck 26
+#define SYS_ftlpolicy 27

@@ -84,6 +84,15 @@ main(int argc, char *argv[])
   assert((BSIZE % sizeof(struct dinode)) == 0);
   assert((BSIZE % sizeof(struct dirent)) == 0);
 
+  // The root directory ("." and ".." plus one entry per file), together
+  // with the "console" entry that init adds at the first boot, must fit
+  // in one block.  Then the boot-time writes always hit the same blocks.
+  if(2 + (argc - 2) + 1 > BSIZE / sizeof(struct dirent)){
+    fprintf(stderr, "mkfs: %d files do not fit in one root directory block (at most %d)\n",
+            argc - 2, (int)(BSIZE / sizeof(struct dirent)) - 3);
+    exit(1);
+  }
+
   fsfd = open(argv[1], O_RDWR|O_CREAT|O_TRUNC, 0666);
   if(fsfd < 0){
     perror(argv[1]);
@@ -107,7 +116,9 @@ main(int argc, char *argv[])
 
   freeblock = nmeta;     // the first free block that we can allocate
 
-  for(i = 0; i < FSSIZE; i++)
+  // The image is the whole flash medium: the FSSIZE blocks of the file
+  // system plus the over-provisioning pages that only the FTL uses.
+  for(i = 0; i < FLASH_NPAGES; i++)
     wsect(i, zeroes);
 
   memset(buf, 0, sizeof(buf));
@@ -161,6 +172,17 @@ main(int argc, char *argv[])
   off = ((off/BSIZE) + 1) * BSIZE;
   din.size = xint(off);
   winode(rootino, &din);
+
+  // At boot the flash holds exactly pages [0, NINIT) (see flash.c), so
+  // everything mkfs wrote must lie there.
+  printf("mkfs: %d of %d initial flash pages (NINIT) used\n", freeblock, NINIT);
+  if(freeblock > NINIT){
+    fflush(stdout);
+    fprintf(stderr, "mkfs: the image needs %d blocks, more than NINIT (%d); "
+            "remove programs or raise NINIT in param.h\n", freeblock, NINIT);
+    unlink(argv[1]);
+    exit(1);
+  }
 
   balloc(freeblock);
 

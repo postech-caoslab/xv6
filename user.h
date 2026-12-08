@@ -1,5 +1,6 @@
 struct stat;
 struct rtcdate;
+struct ftlstat;
 
 // system calls
 int fork(void);
@@ -24,6 +25,11 @@ char* sbrk(int);
 int sleep(int);
 int uptime(void);
 int shutdown(void);
+int ftlwrite(int lba, const void *buf);  // raw FTL write, lba in [NINIT, FSSIZE)
+int ftlread(int lba, void *buf);         // raw FTL read, lba in [NINIT, FSSIZE)
+int ftlstat(struct ftlstat*);
+int ftlcheck(void);
+int ftlpolicy(const char *name);         // GC victim policy: "fifo" or "greedy"
 
 // ulib.c
 int stat(const char*, struct stat*);
