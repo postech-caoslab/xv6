@@ -194,8 +194,10 @@ UPROGS=\
 # init runs that program once and then powers the machine off.  Plain
 # "make qemu" leaves it empty, so init starts the usual shell.
 .PHONY: force
-initrc: force
-	@echo "$(init)" | cmp -s - $@ || echo "$(init)" > $@
+HASH := \#
+setting = $(shell printf '$(2)' | cmp -s - $(1) || { printf '$(2)' > $(1); \
+	rm -f $$(grep -l '$(1)' *.d 2>/dev/null | sed 's/\.d$$/.o/') $(3); })
+$(call setting,initrc,$(init)\n,fs.img)
 
 fs.img: mkfs README initrc $(UPROGS)
 	./mkfs fs.img README initrc $(UPROGS)
@@ -217,25 +219,23 @@ GEOM_SIZES = 3584 4096 16
 else
 $(error GEOM must be standard or small)
 endif
-HASH := \#
 GEOMH = // geom.h -- made by the Makefile (GEOM=$(GEOM)).  DO NOT EDIT.\n$(HASH)define FSSIZE       $(word 1,$(GEOM_SIZES))\n$(HASH)define FLASH_NPAGES $(word 2,$(GEOM_SIZES))\n$(HASH)define PAGES_PER_EB $(word 3,$(GEOM_SIZES))\n
-$(shell printf '$(GEOMH)' | cmp -s - geom.h || printf '$(GEOMH)' > geom.h)
+$(call setting,geom.h,$(GEOMH),kernel xv6.img ftl_log.ok mkfs fs.img $(UPROGS))
 
 # The GC victim policy the kernel boots with: make qemu-nox POLICY=fifo.
 # POLICY=simple is the kit's simple policy (for trying gc() before FIFO
 # and greedy are written).
 # (A program can switch later with ftlpolicy().)
 POLICY = greedy
-gcpolicy.h: force
-	@echo '#define BOOT_GC_POLICY "$(POLICY)"' | cmp -s - $@ || echo '#define BOOT_GC_POLICY "$(POLICY)"' > $@
+$(call setting,gcpolicy.h,$(HASH)define BOOT_GC_POLICY "$(POLICY)"\n,kernel xv6.img)
 ftl_kit.o: gcpolicy.h
 
 # make logtest-check builds the kernel with UNIT=n: it tests TODO n at boot
 # and powers off (see ftlunit.c).  UNIT=0 (the default) is a normal kernel.
 UNIT = 0
-ftlunit.h: force
-	@echo '#define FTLUNIT $(UNIT)' | cmp -s - $@ || echo '#define FTLUNIT $(UNIT)' > $@
+$(call setting,ftlunit.h,$(HASH)define FTLUNIT $(UNIT)\n,kernel xv6.img)
 ftl_kit.o: ftlunit.h
+ftlunit.o: CFLAGS += -Wno-stringop-overflow
 
 # The tests (see ftlrun.sh).  make logtest-check [TEST=n] checks TODO n
 # (n = 1..8; all of them without TEST) on its own, with no score.
