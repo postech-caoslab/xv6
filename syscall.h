@@ -26,3 +26,4 @@
 #define SYS_ftlstat  25
 #define SYS_ftlcheck 26
 #define SYS_ftlpolicy 27
+#define SYS_ftlwear  28

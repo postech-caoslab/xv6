@@ -9,6 +9,9 @@
 #   make logtest2                     sh ftlrun.sh main test2
 #       The graded tests: test1 (4 points) and test2 (6 points).  The runs
 #       named small-* use the small device (GEOM=small).
+#   make weartest1                    sh ftlrun.sh weartest1
+#   make weartest2                    sh ftlrun.sh weartest2
+#       The post quiz's graded tests: Q1 (15 points) and Q2 (30 points).
 #
 # The console of each run goes to ftlout/ (the next run of the same test
 # overwrites it; make clean removes ftlout/).  A run is judged by the
@@ -41,7 +44,7 @@ now() { date +%s; }
 build() {
   what=$1 verdict=$2
   shift 2
-  if ! make -s xv6.img fs.img "$@" </dev/null >"$OUT/build.log" 2>&1; then
+  if ! make -s xv6.img fs.img SCREEN=off "$@" </dev/null >"$OUT/build.log" 2>&1; then
     echo "BUILD FAILED ($what):"
     grep -v -e '^gcc ' -e '^ld ' -e '^objdump' -e '^objcopy' -e 'GNU-stack' "$OUT/build.log" | tail -n 25 | sed 's/^/    /'
     if [ "$verdict" = 1 ]; then
@@ -66,10 +69,10 @@ boot() {
   shift
   HOW=exit
   # QEMU is started here, not by make, so that it can be stopped
-  if ! make -s flash.img xv6.img "$@" </dev/null >"$log" 2>&1; then
+  if ! make -s flash.img xv6.img SCREEN=off "$@" </dev/null >"$log" 2>&1; then
     return
   fi
-  qemu=$(make -s --no-print-directory qemu-nox-cmd "$@" </dev/null 2>/dev/null)
+  qemu=$(make -s --no-print-directory qemu-nox-cmd SCREEN=off "$@" </dev/null 2>/dev/null)
   set -f; $qemu </dev/null >>"$log" 2>&1 &
   pid=$!; set +f
   # QEMU, started in the background, ignores Ctrl-C: stop it when the tests are stopped
@@ -99,6 +102,21 @@ boot() {
 
 # ---------------------------------------------------------------- check
 
+unit_args() {     # the make arguments of the check of n
+  case $1 in
+    Q1) echo UNIT=9 GEOM=small WLGAP=16 ;;
+    Q2) echo UNIT=10 GEOM=small WLGAP=16 ;;
+    8) echo UNIT=8 GEOM=small WLGAP=off ;;   # TODO 8 (FIFO) runs a whole workload: on the small device, where it is quick
+    *) echo UNIT=$1 GEOM=standard WLGAP=off ;;
+  esac
+}
+label() { case $1 in Q*) echo $1 ;; *) echo "TODO $1" ;; esac; }
+
+check_one() {
+  build "$(label $1) check" $2 $(unit_args $1)
+  boot "$OUT/check-$1.log" CPUS=1 $(unit_args $1)
+}
+
 check() {
   todos=${1:-1 2 3 4 5 6 7 8}
   case "$todos" in
@@ -111,10 +129,7 @@ check() {
   res=$OUT/check.res
   : >"$res"
   for n in $todos; do
-    geom=standard
-    [ $n = 8 ] && geom=small    # TODO 8 (FIFO) runs a whole workload: on the small device, where it is quick
-    build "TODO $n check" 0 UNIT=$n GEOM=$geom
-    boot "$OUT/check-$n.log" CPUS=1 UNIT=$n GEOM=$geom
+    check_one $n 0
     $AWK -f ftlcheck.awk -v n=$n -v how=$HOW -v details=$details -v res="$res" "$OUT/check-$n.log"
   done
   $AWK -f ftlcheck.awk -v summary=1 -v todos="$todos" -v res="$res" /dev/null
@@ -140,19 +155,31 @@ about() {
 # is X one of the words of the list?
 among() { _x=$1; shift; for _w in $*; do [ "$_w" = "$_x" ] && return 0; done; return 1; }
 
-run_logtest() {   # workload policy: one logtest run in a fresh boot
-  wl=$1 pol=$2 name=$1-$2
+run_logtest() {
+  wl=$1 pol=$2 gap=${3:-off} wear=${4:--} tag=${6:-}
+  name=$tag$1-$2
+  ref=${5:-$1-$2}
+  init="logtest $wl $pol"
+  [ "$wear" = wear ] && init="$init wear"
   t0=$(now)
-  boot "$OUT/$name.console" CPUS=1 GEOM=$(geom_of $wl) "init=logtest $wl $pol"
+  boot "$OUT/$name.console" CPUS=1 GEOM=$(geom_of $wl) WLGAP=$gap "init=$init"
   secs=$(($(now) - t0))
-  $AWK -f ftljudge.awk -v mode=logtest -v how=$HOW -v secs=$secs -v idle=$IDLE \
-       -v run=$name -v expected=ftlref/expected -v out="$OUT/$name.verdict" "$OUT/$name.console"
+  if [ "$wear" = wear ]; then
+    $AWK -f ftljudge.awk -v mode=logtest -v how=$HOW -v secs=$secs -v idle=$IDLE \
+         -v run=$ref -v expected=ftlref/expected -v out="$OUT/$name.verdict" \
+         -v wear="ftlref/$wl-$pol.wear" -v show=wear \
+         -v wtest="$WTEST" -v wname="$wl $pol" -v logname="$OUT/$name.console" "$OUT/$name.console"
+  else
+    $AWK -f ftljudge.awk -v mode=logtest -v how=$HOW -v secs=$secs -v idle=$IDLE \
+         -v run=$ref -v expected=ftlref/expected -v out="$OUT/$name.verdict" \
+         -v wtest="$WTEST" -v wname="$wl $pol" -v logname="$OUT/$name.console" "$OUT/$name.console"
+  fi
 }
 
 run_usertests() {   # policy
   name=usertests-$1
   t0=$(now)
-  boot "$OUT/$name.console" CPUS=1 GEOM=standard POLICY=$1 init=usertests
+  boot "$OUT/$name.console" CPUS=1 GEOM=standard WLGAP=off POLICY=$1 init=usertests
   secs=$(($(now) - t0))
   $AWK -f ftljudge.awk -v mode=usertests -v how=$HOW -v secs=$secs -v idle=$IDLE \
        -v logname="$OUT/$name.console" -v out="$OUT/$name.verdict" "$OUT/$name.console"
@@ -194,7 +221,7 @@ main_tests() {   # test1 | test2
     if [ "$geom" != "$built" ]; then
       what=$target
       [ $geom = small ] && what="$target (small device)"
-      build "$what" 1 GEOM=$geom
+      build "$what" 1 GEOM=$geom WLGAP=off
       built=$geom
     fi
     if [ $kind = f ]; then
@@ -233,9 +260,56 @@ main_tests() {   # test1 | test2
   fi
 }
 
+WEARRUNS="small-hotcold:greedy small-hotcold:fifo"
+
+wear_tests() {    # weartest1 | weartest2
+  target=$1
+  if [ $target = weartest1 ]; then q=Q1 points=15 gap=off what="the erase counts, with wear leveling off"
+  else q=Q2 points=30 gap=16 what="wear leveling, WL_GAP 16"; fi
+  mkdir -p "$OUT"
+  echo "# P4 Post-quiz: erase counts (Q1) and wear leveling (Q2) [$target]"
+  echo
+  echo "== $target ($points points): $q: $what"
+  ok=1 built=
+  nrun=4; [ $q = Q2 ] && nrun=7      # Q1 has 4 checks, Q2 has 7
+  rows=$OUT/$target.rows
+  : >"$rows"
+  WTEST=
+  check_one $q 1
+  $AWK -f ftlcheck.awk -v n=$q -v how=$HOW -v wearchecks=1 -v out="$OUT/check-$q.verdict" "$OUT/check-$q.log"
+  read v <"$OUT/check-$q.verdict"
+  [ "$v" = OK ] || ok=0
+  for r in $WEARRUNS; do
+    wl=${r%%:*} pol=${r#*:}
+    geom=$(geom_of $wl)
+    if [ "$geom" != "$built" ]; then
+      what=$target
+      [ $geom = small ] && what="$target (small device)"
+      build "$what" 1 GEOM=$geom WLGAP=$gap
+      built=$geom
+    fi
+    nrun=$((nrun + 1))
+    WTEST=$q-$nrun                    # the runs are numbered after the checks
+    ref=
+    [ $gap != off ] && [ $wl-$pol = small-hotcold-greedy ] && ref=small-hotcold-greedy-wl16
+    wear=-
+    [ $q = Q1 ] && wear=wear
+    rm -f "$OUT/$target-$wl-$pol.verdict"
+    run_logtest $wl $pol $gap $wear "$ref" $target-
+    read v w <"$OUT/$target-$wl-$pol.verdict"
+    [ "$v" = OK ] || ok=0
+    echo "$wl $pol $v $w" >>"$rows"
+  done
+  WTEST=
+  [ $q = Q2 ] && $AWK -f ftljudge.awk -v mode=weartable "$rows"
+  if [ $ok = 1 ]; then echo "$target: $points/$points points"; echo PASS
+  else echo "$target: 0/$points points"; echo FAIL; fi
+}
+
 cd "$(dirname "$0")" || exit 2
 case "$1" in
   check) shift; check "$*" ;;
   main) main_tests "$2" ;;
+  weartest1|weartest2) wear_tests $1 ;;
   *) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

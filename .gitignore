@@ -22,6 +22,8 @@ ftl_log.ok
 gcpolicy.h
 ftlunit.h
 geom.h
+wlgap.h
+screen.h
 ftlout/
 *.log
 *.patch

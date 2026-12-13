@@ -78,6 +78,21 @@ uint freeq_pop(void);       // remove and return the block at the head
 uint freeq_count(void);     // number of blocks in the queue
 int  blk_is_free(uint blk); // 1 if blk is in the queue
 
+// ---------------------------------------------------------------- post quiz: wear (wear.c)
+
+// erasecnt[blk]  how many times erase block blk has been erased: 0 at boot,
+//                counted by gc_collect() right after it erases blk (Q1).
+//                Defined in ftl_kit.c.
+// WL_GAP         wear leveling rewrites a block while the most-erased block
+//                has WL_GAP or more erases than the least-erased data block
+//                (Q2, R8).  From make: 16, or make WLGAP=n; make WLGAP=off
+//                makes it so large that wear leveling never starts.
+extern uint erasecnt[FLASH_NBLKS];
+#include "wlgap.h"            // WL_GAP (made by the Makefile)
+
+void ftl_wearstat(void);                    // Q1  print min, max, average, never erased
+void wear_level(void);                      // Q2  called at the end of gc()
+
 // ---------------------------------------------------------------- rules
 //
 // These rules decide the numbers that are graded (pages programmed, blocks
@@ -109,5 +124,12 @@ int  blk_is_free(uint blk); // 1 if blk is in the queue
 //                   queue) only when a page is needed, and closed
 //                   (active_blk = -1) as soon as its last page is handed out.
 //   R7  No GC in GC GC copies use alloc_page(), never ftl_write().
+//   R8  Wear        (post quiz) At the end of gc(), wear_level() repeats:
+//       leveling    let max be the largest erasecnt[] of all erase blocks,
+//                   and c the data block (neither free nor active) with the
+//                   smallest erasecnt[]; on a tie, the one with fewer valid
+//                   pages (vcnt[]); then the lowest number.  If
+//                   max - erasecnt[c] >= WL_GAP, gc_collect(c), else stop.
+//                   It runs under every policy.
 
 #endif

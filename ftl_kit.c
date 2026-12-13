@@ -49,6 +49,7 @@ int    active_blk;
 uint   active_off;
 uchar  gcbuf[FLASH_PAGE];
 int    gc_policy;
+uint   erasecnt[FLASH_NBLKS];
 
 static char *policyname[] = {
 [GC_FIFO]   "fifo",
@@ -90,8 +91,12 @@ ftlinit(void)
   ftl_init();
   if(setpolicy(BOOT_GC_POLICY) < 0)
     panic("ftlinit: unknown POLICY (make ... POLICY=fifo, greedy or simple)");
-  cprintf("ftl: GC policy %s; flash %d pages in %d erase blocks of %d; file system %d blocks; boot image %d pages\n",
+  cprintf("ftl: GC policy %s; flash %d pages in %d erase blocks of %d; file system %d blocks; boot image %d pages",
           policyname[gc_policy], FLASH_NPAGES, FLASH_NBLKS, PAGES_PER_EB, FSSIZE, NINIT);
+  if(WL_GAP < 1000000)
+    cprintf("; wear leveling WL_GAP %d\n", WL_GAP);
+  else
+    cprintf("; wear leveling off\n");
 }
 
 // The FTL lock: one host request at a time.  Every caller runs in a
@@ -396,6 +401,7 @@ ftlunit_reset(void)
     if(nprog(blk) != 0)
       flash_erase(blk);
   ftl_init();
+  memset(erasecnt, 0, sizeof(erasecnt));
   flash_guardreset();
 }
 
@@ -693,4 +699,13 @@ sys_ftlcheck(void)
   n = check(1);
   ftl_unlock();
   return n;
+}
+
+long
+sys_ftlwear(void)
+{
+  ftl_lock();
+  ftl_wearstat();
+  ftl_unlock();
+  return 0;
 }

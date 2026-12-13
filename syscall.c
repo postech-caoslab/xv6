@@ -126,6 +126,7 @@ extern long sys_ftlread(void);
 extern long sys_ftlstat(void);
 extern long sys_ftlcheck(void);
 extern long sys_ftlpolicy(void);
+extern long sys_ftlwear(void);
 extern long sys_dup(void);
 extern long sys_exec(void);
 extern long sys_exit(void);
@@ -174,6 +175,7 @@ static long (*syscalls[])(void) = {
 [SYS_ftlstat]  sys_ftlstat,
 [SYS_ftlcheck] sys_ftlcheck,
 [SYS_ftlpolicy] sys_ftlpolicy,
+[SYS_ftlwear]  sys_ftlwear,
 };
 
 void

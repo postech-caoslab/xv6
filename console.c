@@ -14,10 +14,14 @@
 #include "mmu.h"
 #include "proc.h"
 #include "x86.h"
+#include "screen.h"
 
 static void consputc(int);
 
 static int panicked = 0;
+
+static char *capbuf;
+static int ncap, maxcap;
 
 static struct {
   struct spinlock lock;
@@ -114,6 +118,14 @@ panic(char *s)
 
   cli();
   cons.locking = 0;
+  if(capbuf){
+    char *kept = capbuf;
+    int nkept = ncap;
+
+    capbuf = 0;
+    for(i = 0; i < nkept; i++)
+      consputc(kept[i]);
+  }
   // use lapiccpunum so that we can call panic from mycpu()
   cprintf("lapicid %d: panic: ", lapicid());
   cprintf(s);
@@ -174,11 +186,34 @@ consputc(int c)
       ;
   }
 
+  if(capbuf){
+    if(ncap < maxcap - 1){
+      capbuf[ncap++] = c;
+      capbuf[ncap] = 0;
+    }
+    return;
+  }
+
   if(c == BACKSPACE){
     uartputc('\b'); uartputc(' '); uartputc('\b');
   } else
     uartputc(c);
-  cgaputc(c);
+  if(CONSOLE_SCREEN)
+    cgaputc(c);
+}
+
+int
+consolecapture(char *buf, int n)
+{
+  int r;
+
+  r = ncap;
+  capbuf = buf;
+  maxcap = n;
+  ncap = 0;
+  if(buf && n > 0)
+    buf[0] = 0;
+  return r;
 }
 
 #define INPUT_BUF 128

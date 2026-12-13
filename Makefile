@@ -31,6 +31,7 @@ OBJS = \
 	uart.o\
 	vectors.o\
 	vm.o\
+	wear.o\
 
 # Cross-compiling (e.g., on Mac OS X)
 # TOOLPREFIX = x86_64-elf-
@@ -94,7 +95,7 @@ BOOTLDFLAGS = -m elf_i386 $(LDWARNFLAGS)
 # Kernel objects need the kernel code model; user programs use the default.
 $(OBJS): CFLAGS += $(KCFLAGS)
 # The skeleton declares variables that it does not use yet.
-ftl_log.o: CFLAGS += -Wno-unused-variable -Wno-unused-but-set-variable
+ftl_log.o wear.o: CFLAGS += -Wno-unused-variable -Wno-unused-but-set-variable
 
 xv6.img: bootblock kernel
 	cat bootblock kernel > xv6.img
@@ -187,6 +188,7 @@ UPROGS=\
 	_stressfs\
 	_usertests\
 	_wc\
+	_wearstat\
 	_zombie\
 	_memtest\
 
@@ -237,6 +239,16 @@ $(call setting,ftlunit.h,$(HASH)define FTLUNIT $(UNIT)\n,kernel xv6.img)
 ftl_kit.o: ftlunit.h
 ftlunit.o: CFLAGS += -Wno-stringop-overflow
 
+WLGAP = 16
+WLGAPN = $(if $(filter off,$(WLGAP)),1000000,$(WLGAP))
+WLGAPH = // wlgap.h -- made by the Makefile (WLGAP=$(WLGAP)).  DO NOT EDIT.\n$(HASH)define WL_GAP $(WLGAPN)\n
+$(call setting,wlgap.h,$(WLGAPH),kernel xv6.img ftl_log.ok)
+
+SCREEN = on
+SCREENN = $(if $(filter off,$(SCREEN)),0,1)
+SCREENH = // screen.h -- made by the Makefile (SCREEN=$(SCREEN)).  DO NOT EDIT.\n$(HASH)define CONSOLE_SCREEN $(SCREENN)\n
+$(call setting,screen.h,$(SCREENH),kernel xv6.img)
+
 # The tests (see ftlrun.sh).  make logtest-check [TEST=n] checks TODO n
 # (n = 1..8; all of them without TEST) on its own, with no score.
 # make logtest1, make logtest2: the graded tests test1 and test2 (what the
@@ -249,8 +261,12 @@ logtest1 logtest2:
 
 # ftl_log.c is the file students submit.  Check that it uses only what
 # an FTL may use before the kernel is linked (see student-check.sh).
-ftl_log.ok: ftl_log.o student-check.sh
-	@NM='$(NM)' sh student-check.sh ftl_log.c ftl_log.o
+weartest1 weartest2:
+	@sh ftlrun.sh $@
+.PHONY: weartest1 weartest2
+
+ftl_log.ok: ftl_log.o wear.o student-check.sh
+	@NM='$(NM)' sh student-check.sh ftl_log.c ftl_log.o wear.c wear.o
 	@touch ftl_log.ok
 
 -include *.d
@@ -259,7 +275,7 @@ clean:
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*.o *.d *.asm *.sym vectors.S bootblock entryother \
 	initcode initcode.out kernel xv6.img fs.img flash.img kernelmemfs \
-	xv6memfs.img mkfs initrc .gdbinit ftl_log.ok gcpolicy.h ftlunit.h geom.h \
+	xv6memfs.img mkfs initrc .gdbinit ftl_log.ok gcpolicy.h ftlunit.h geom.h wlgap.h screen.h \
 	$(UPROGS)
 	rm -rf ftlout
 

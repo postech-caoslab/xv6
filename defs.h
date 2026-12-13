@@ -22,6 +22,7 @@ void            bwriteblock(uint, uint, const void*);
 void            consoleinit(void);
 void            cprintf(char*, ...);
 void            consoleintr(int(*)(void));
+int             consolecapture(char*, int);
 void            panic(char*) __attribute__((noreturn));
 
 // exec.c

@@ -981,17 +981,439 @@ todo8(void)
           "device, so use FLASH_NBLKS, PAGES_PER_EB, FSSIZE, NINIT");
 }
 
-// ---------------------------------------------------------------- run
+// ---------------------------------------------------------------- the post quiz: Q1 (UNIT=9), Q2 (UNIT=10)
+
+static uint wv[64];
+static int nwv;
+static char wbuf[4096];
+static char wline[200];
+
+static void
+fillblock(uint blk, int n, uint lba0)
+{
+  int off;
+
+  for(off = 0; off < n; off++){
+    pattern(pg, lba0 + off, 1);
+    flash_program(PPN(blk, off), pg, lba0 + off);
+    valid[PPN(blk, off)] = PG_INVALID;
+  }
+}
+
+static void
+setvalid(uint ppn, uint lba)
+{
+  l2p[lba] = ppn;
+  valid[ppn] = PG_VALID;
+  vcnt[PPN_BLK(ppn)]++;
+}
+
+static void
+setcount(uint blk, int n)
+{
+  int off;
+
+  for(off = 0; off < PAGES_PER_EB; off++)
+    valid[PPN(blk, off)] = (off < n) ? PG_VALID : PG_INVALID;
+  vcnt[blk] = n;
+}
+
+static void
+freeexcept(const uint *skip, int nskip)
+{
+  uint blk;
+  int i, keep;
+
+  nq = 0;
+  for(blk = NINIT / PAGES_PER_EB; blk < FLASH_NBLKS; blk++){
+    keep = 1;
+    for(i = 0; i < nskip; i++)
+      if(skip[i] == blk)
+        keep = 0;
+    if(keep)
+      q[nq++] = blk;
+  }
+  ftlunit_setfree(q, nq);
+}
+
+static int
+postkernel(void)
+{
+  if(FLASH_NBLKS == 256 && PAGES_PER_EB == 16 && WL_GAP == 16)
+    return 1;
+  cprintf("  yours:    this kernel is not built for the check (it needs GEOM=small and WLGAP=16)\n");
+  verdict(0, "make weartest1 and weartest2 build the check kernel with GEOM=small and WLGAP=16");
+  return 0;
+}
+
+static uint
+erasesum(void)
+{
+  uint blk, sum;
+
+  sum = 0;
+  for(blk = 0; blk < FLASH_NBLKS; blk++)
+    sum += erasecnt[blk];
+  return sum;
+}
+
+static int
+wearline(char *want, int show)
+{
+  int n, s, e, k;
+
+  consolecapture(wbuf, sizeof(wbuf));
+  ftl_wearstat();
+  n = consolecapture(0, 0);
+  wline[0] = 0;
+  if(n == 0 && show)
+    cprintf("  yours:    (nothing printed)\n");
+  for(s = 0; s < n; s = e + 1){
+    for(e = s; e < n && wbuf[e] != '\n'; e++)
+      ;
+    if(e < n && e - s >= 13 && strncmp(wbuf + s, "erase count: ", 13) == 0){
+      for(k = 0; k < e - s && k < sizeof(wline) - 1; k++)
+        wline[k] = wbuf[s + k];
+      wline[k] = 0;
+    }
+    wbuf[e] = 0;
+    if(show && e > s)
+      cprintf("  yours:    %s\n", wbuf + s);
+  }
+  if(show && n >= sizeof(wbuf) - 1)
+    cprintf("  yours:    (cut here: ftl_wearstat() printed more than %d bytes)\n", (int)sizeof(wbuf) - 1);
+  return strncmp(wline, want, sizeof(wline)) == 0;
+}
+
+static void
+q1state(void)
+{
+  static const uint act[] = { 70 };
+  uint blk;
+
+  ftlunit_reset();
+  freeexcept(act, 1);
+  active_blk = 70;
+  active_off = 0;
+  for(blk = 0; blk < FLASH_NBLKS; blk++)
+    erasecnt[blk] = 5;
+  erasecnt[2] = 0;
+  erasecnt[3] = 0;
+  erasecnt[4] = 12;
+  erasecnt[70] = 3;
+  erasecnt[150] = 20;
+  erasecnt[151] = 4;
+}
+
+static void
+q1(void)
+{
+  static const uint skip[] = { 70, 80 };
+  uint h, e, sum, blk;
+  int ok;
+  char *hint;
+
+  begin("Q1-1", "right after boot every erase count is 0",
+        "the small device (256 erase blocks of 16 pages) right after boot: erasecnt[] all 0",
+        "erase count: min 0, max 0, avg 0.00, never erased 256 of 256");
+  if(!postkernel())
+    return;
+  ftlunit_reset();
+  ok = wearline("erase count: min 0, max 0, avg 0.00, never erased 256 of 256", 1);
+  verdict(ok, "Q1 (1): right after boot min, max and the average are 0 and never is FLASH_NBLKS: "
+          "they come only from erasecnt[] (keep the line \"erase count: ...\" as wear.c prints it)");
+
+  begin("Q1-2", "all blocks count; avg rounds down to 2 decimals",
+        "erasecnt[] is 5 for every block, except blocks 2 and 3 (data): 0, block 4 (data): 12, "
+        "block 70 (the active block): 3, block 150 (free): 20, block 151 (free): 4; the sum is 1289",
+        "erase count: min 0, max 20, avg 5.03, never erased 2 of 256");
+  q1state();
+  ok = wearline("erase count: min 0, max 20, avg 5.03, never erased 2 of 256", 1);
+  if(strncmp(wline, "erase count: min 0, max 20, avg 5.04,", 37) == 0)
+    hint = "Q1 (2): round DOWN: the first two decimals as they are (5.0351... -> 5.03)";
+  else if(strncmp(wline, "erase count: min 0, max 20, avg 5.00,", 37) == 0)
+    hint = "Q1 (2): the decimals are lost (5.00): an integer division drops the fraction, "
+           "so find the two decimal digits another way";
+  else if(strncmp(wline, "erase count: min 0, max 20, avg 5.3", 35) == 0)
+    hint = "Q1 (2): the first decimal of 5.03 is 0: avg_d1 and avg_d2 are one digit each";
+  else if(strncmp(wline, "erase count: min 0, max 20, avg 2.5", 35) == 0)
+    hint = "Q1 (2): divide by FLASH_NBLKS, not by a number: this device has 256 erase blocks (1289 / 512 = 2.51...)";
+  else
+    hint = "Q1 (1): every erase block counts (0 .. FLASH_NBLKS-1): the free blocks and the active block too";
+  verdict(ok, hint);
+
+  begin("Q1-3", "gc_collect() counts its victim's erase",
+        "erasecnt[] is 3 for every block, except block 70: 4; block 70 is full, with valid pages "
+        "at offsets 1, 4, 7 (lbas 2001, 2004, 2007); active block 80 is empty; the sum is 769",
+        "gc_collect(70): erasecnt[70] = 5; no other erase count changes (the sum goes from 769 to 770)");
+  ftlunit_reset();
+  fillblock(70, PAGES_PER_EB, 2000);
+  setvalid(PPN(70, 1), 2001);
+  setvalid(PPN(70, 4), 2004);
+  setvalid(PPN(70, 7), 2007);
+  freeexcept(skip, 2);
+  active_blk = 80;
+  active_off = 0;
+  for(blk = 0; blk < FLASH_NBLKS; blk++)
+    erasecnt[blk] = 3;
+  erasecnt[70] = 4;
+  gc_collect(70);
+  sum = erasesum();
+  cprintf("  yours:    erasecnt[70] = %d, erasecnt[80] = %d; the sum of all erase counts is %d\n",
+          erasecnt[70], erasecnt[80], sum);
+  if(erasecnt[70] == 4 && sum == 769)
+    hint = "Q1 (0): in gc_collect(), right after flash_erase(blk): erasecnt[blk]++";
+  else if(erasecnt[70] != 5)
+    hint = "Q1 (0): count the erase once, in gc_collect() right after flash_erase(blk)";
+  else
+    hint = "Q1 (0): count only the block that is erased (blk), in gc_collect() -- not a block "
+           "that is opened or programmed";
+  verdict(erasecnt[70] == 5 && sum == 770, hint);
+
+  begin("Q1-4", "ftl_wearstat() changes nothing",
+        "the state of Q1-2",
+        "the FTL state and erasecnt[] are the same before and after the call");
+  q1state();
+  h = ftlunit_statehash();
+  e = erasesum();
+  wearline("", 0);
+  ok = h == ftlunit_statehash() && e == erasesum() && erasecnt[70] == 3 && erasecnt[150] == 20;
+  cprintf("  yours:    the state %s\n", ok ? "did not change" : "changed");
+  verdict(ok, "Q1: ftl_wearstat() only reads erasecnt[] and prints");
+}
+
+static void
+q2state(void)
+{
+  uint blk;
+
+  ftlunit_reset();
+  for(blk = 0; blk < FLASH_NBLKS; blk++)
+    erasecnt[blk] = 6;
+  erasecnt[200] = 21;
+}
+
+static void
+showprints(int n)
+{
+  int s, e;
+
+  for(s = 0; s < n; s = e + 1){
+    for(e = s; e < n && wbuf[e] != '\n'; e++)
+      ;
+    wbuf[e] = 0;
+    if(e > s)
+      cprintf("  print:    %s\n", wbuf + s);
+  }
+  if(n >= sizeof(wbuf) - 1)
+    cprintf("  print:    (cut here: more than %d bytes were printed)\n", (int)sizeof(wbuf) - 1);
+}
+
+static void
+runwl(void)
+{
+  int n;
+
+  ftlunit_logpush(wv, 64);
+  consolecapture(wbuf, sizeof(wbuf));
+  wear_level();
+  n = consolecapture(0, 0);
+  nwv = ftlunit_logpush(0, 0);
+  showprints(n);
+}
+
+static int
+collected(const uint *want, int n)
+{
+  int i, ok;
+
+  ok = nwv == n;
+  cprintf("  yours:    ");
+  if(nwv == 0)
+    cprintf("no block rewritten");
+  else
+    cprintf("rewrote block%s", nwv > 1 ? "s" : "");
+  for(i = 0; i < nwv && i < 64; i++){
+    cprintf("%s %d", i ? "," : "", wv[i]);
+    if(i < n && wv[i] != want[i])
+      ok = 0;
+  }
+  cprintf("\n");
+  return ok;
+}
+
+static void
+q2(void)
+{
+  static const uint w3[] = { 37 }, w4[] = { 20, 40, 45 }, w5[] = { 27, 33, 22 };
+  static const uint w6[] = { 50 }, w7[] = { 64, 65, 66, 67, 10 };
+  static const uint act[] = { 64 };
+  uint blk;
+  int ok;
+  char *hint;
+
+  begin("Q2-1", "gap = WL_GAP - 1: no block is rewritten",
+        "the boot state (blocks 0..63 full of valid pages, 64..255 free); erasecnt[] is 6 "
+        "for every block, except block 200 (free): 21; WL_GAP 16",
+        "wear_level(): the gap is 21 - 6 = 15 < WL_GAP: no block rewritten");
+  if(!postkernel())
+    return;
+  q2state();
+  runwl();
+  ok = collected(0, 0);
+  verdict(ok, "R8: rewrite a block only while max - erasecnt[c] >= WL_GAP; c is a data block "
+          "(neither free nor active)");
+
+  begin("Q2-2", "wear leveling needs the counts of gc_collect() (Q1)",
+        "the small device right after boot: erasecnt[] all 0",
+        "gc_collect(30): erasecnt[30] = 1");
+  ftlunit_reset();
+  gc_collect(30);
+  cprintf("  yours:    erasecnt[30] = %d\n", erasecnt[30]);
+  if(erasecnt[30] != 1){
+    verdict(0, "Q1 (0): erasecnt[blk]++ in gc_collect(), right after flash_erase(blk); "
+            "wear_level() needs the counts (the other Q2 tests are not run without them)");
+    return;
+  }
+  verdict(1, 0);
+
+  begin("Q2-3", "gap = WL_GAP: the least-erased data block moves",
+        "as Q2-1, but block 37 (a data block) has 5",
+        "wear_level(): the gap is 21 - 5 = 16 >= WL_GAP: block 37 is rewritten (gc_collect), "
+        "then it is free and the gap is 15: stop");
+  q2state();
+  erasecnt[37] = 5;
+  runwl();
+  ok = collected(w3, 1);
+  if(nwv == 0)
+    hint = "R8: rewrite when the gap is >= WL_GAP (not >); max is over ALL blocks: here the "
+           "most-erased block, 200, is free";
+  else if(nwv > 1)
+    hint = "R8: after each gc_collect(c), find max and c again, and stop as soon as the gap is "
+           "below WL_GAP";
+  else
+    hint = "R8: c is the data block with the smallest erasecnt[]";
+  verdict(ok, hint);
+
+  begin("Q2-4", "again and again while gap >= WL_GAP",
+        "as Q2-1, but blocks 20, 40 and 45 (data blocks, all full: 16 valid pages) have 5",
+        "wear_level(): blocks 20, 40, 45 (each time the gap is 21 - 5 = 16; on a tie of erase "
+        "counts and valid pages, the lowest number first); then every data block has 6: stop");
+  q2state();
+  erasecnt[20] = 5;
+  erasecnt[40] = 5;
+  erasecnt[45] = 5;
+  runwl();
+  ok = collected(w4, 3);
+  if(nwv == 0)
+    hint = "R8: rewrite while the gap is >= WL_GAP (not >); max is over ALL blocks";
+  else if(nwv < 3)
+    hint = "R8: repeat: after each gc_collect(c), find max and c again while the gap is WL_GAP or more";
+  else if(wv[0] != 20)
+    hint = "R8: on a tie of erase counts and valid pages, the lowest block number";
+  else
+    hint = "R8: each time, c is the data block with the smallest erasecnt[]";
+  verdict(ok, hint);
+
+  begin("Q2-5", "a tie: fewer valid pages first, then lowest number",
+        "as Q2-1, but blocks 22, 27 and 33 (data blocks) have 5; block 22 has 16 valid pages, "
+        "27 and 33 have 10",
+        "wear_level(): blocks 27, 33 (5 erases, 10 valid pages: the lowest number first), "
+        "then 22 (5 erases, 16 valid pages); each time the gap is 21 - 5 = 16");
+  q2state();
+  setcount(27, 10);
+  setcount(33, 10);
+  erasecnt[22] = 5;
+  erasecnt[27] = 5;
+  erasecnt[33] = 5;
+  runwl();
+  ok = collected(w5, 3);
+  if(nwv == 0)
+    hint = "R8: rewrite while the gap is >= WL_GAP (not >); max is over ALL blocks";
+  else if(nwv == 3 && wv[0] == 22)
+    hint = "R8: on a tie of erase counts, the block with fewer valid pages (vcnt[]) first";
+  else if(nwv == 3 && wv[0] == 33)
+    hint = "R8: on a tie of erase counts and of valid pages, the lowest block number";
+  else
+    hint = "R8: compare erasecnt[] first, then vcnt[] (fewer valid pages), then the block number";
+  verdict(ok, hint);
+
+  begin("Q2-6", "free blocks and the active block are not candidates",
+        "as Q2-1, but block 150 (free: 0 valid pages), the active block 64 (1 valid page) and "
+        "block 50 (a data block with 4 valid pages, offsets 0..3) have 5",
+        "wear_level(): only block 50 is rewritten (the gap 21 - 5 = 16; its 4 valid pages go to "
+        "the active block 64, after its 1 page)");
+  q2state();
+  freeexcept(act, 1);
+  fillblock(64, 1, 3000);
+  setvalid(PPN(64, 0), 3000);
+  active_blk = 64;
+  active_off = 1;
+  setcount(50, 4);
+  erasecnt[150] = 5;
+  erasecnt[64] = 5;
+  erasecnt[50] = 5;
+  runwl();
+  ok = collected(w6, 1);
+  verdict(ok, nwv == 0 ? "R8: rewrite while the gap is >= WL_GAP (not >); max is over ALL blocks" :
+          "R8: c is a data block: skip the free blocks (blk_is_free()) and the active block (active_blk)");
+
+  begin("Q2-7", "gc() calls wear_level() last, after its victims",
+        "4 free blocks (250..253); blocks 64..249, 254, 255 hold only invalid pages; policy simple "
+        "(the kit's); erasecnt[] is 6 for every block, except block 250 (free): 21 and block 10 "
+        "(a data block): 5",
+        "gc(): the GC victims 64, 65, 66, 67 (then 8 blocks are free), then wear leveling "
+        "rewrites block 10 (the gap 21 - 5 = 16)");
+  ftlunit_reset();
+  for(blk = 64; blk < FLASH_NBLKS; blk++)
+    if(blk < 250 || blk > 253)
+      setcount(blk, 0);
+  for(blk = 0; blk < 4; blk++)
+    q[blk] = 250 + blk;
+  ftlunit_setfree(q, 4);
+  gc_policy = GC_SIMPLE;
+  for(blk = 0; blk < FLASH_NBLKS; blk++)
+    erasecnt[blk] = 6;
+  erasecnt[250] = 21;
+  erasecnt[10] = 5;
+  ftlunit_logpush(wv, 64);
+  consolecapture(wbuf, sizeof(wbuf));
+  gc();
+  blk = consolecapture(0, 0);
+  nwv = ftlunit_logpush(0, 0);
+  showprints(blk);
+  ok = collected(w7, 5);
+  if(nwv == 4)
+    hint = "Q2 (0): in ftl_log.c, call wear_level() at the very end of gc() "
+           "(and rewrite while the gap is >= WL_GAP, not >)";
+  else if(nwv >= 1 && wv[0] == 10)
+    hint = "Q2 (0): call wear_level() at the END of gc(), after the while loop, not before it";
+  else
+    hint = "Q2 (0): gc() collects its victims while freeq_count() < GC_HIGH, then calls wear_level()";
+  verdict(ok, hint);
+}
+
+static void
+label(int todo)
+{
+  if(todo <= 8)
+    cprintf("TODO %d", todo);
+  else
+    cprintf("Q%d", todo - 8);
+}
 
 void
 ftlunit_run(int todo)
 {
   static char *name[] = { "", "ftl_read()", "alloc_page()", "mark_valid(), mark_invalid()",
-                          "ftl_write()", "gc_collect()", "gc()", "pick_greedy()", "pick_fifo()" };
+                          "ftl_write()", "gc_collect()", "gc()", "pick_greedy()", "pick_fifo()",
+                          "ftl_wearstat()", "wear_level()" };
 
-  if(todo < 1 || todo > 8)
+  if(todo < 1 || todo > 10)
     panic("ftlunit_run: bad TODO number");
-  cprintf("\nTODO %d: %s\n", todo, name[todo]);          // ftlrun.sh shows it as "[n] ..."
+  cprintf("\n");
+  label(todo);
+  cprintf(": %s\n", name[todo]);                        // ftlrun.sh shows it as "[n] ..."
   switch(todo){
   case 1: todo1(); break;
   case 2: todo2(); break;
@@ -1001,9 +1423,12 @@ ftlunit_run(int todo)
   case 6: todo6(); break;
   case 7: todo7(); break;
   case 8: todo8(); break;
+  case 9: q1(); break;
+  case 10: q2(); break;
   }
-  cprintf("TODO %d (%s): %s\n", todo, name[todo], nok == ntest ? "PASS" : "FAIL");
-  outw(0x604, 0x2000);    // power off (QEMU)
+  label(todo);
+  cprintf(" (%s): %s\n", name[todo], nok == ntest ? "PASS" : "FAIL");
+  outw(0x604, 0x2000);
   outw(0xB004, 0x2000);
   for(;;)
     ;

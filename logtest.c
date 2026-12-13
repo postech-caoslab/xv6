@@ -45,6 +45,7 @@ static struct workload graded[] = {
   { "hotcold",   13300, 30000, 0, 13100,  200, 22 },
   { "random",     8000, 30000, 0,     0, 8000, 33 },
   { "small-random", 1400, 6000, 0,     0, 1400, 55 },
+  { "small-hotcold", 1400, 10000, 0, 1300,  100, 66 },
 };
 
 static ushort ver[MAXW];
@@ -105,7 +106,7 @@ printx100(int x)
 static void
 usage(void)
 {
-  printf(1, "usage: logtest test1-seq|test1-rand|hotcold|random|small-random fifo|greedy\n");
+  printf(1, "usage: logtest test1-seq|test1-rand|hotcold|random|small-random|small-hotcold fifo|greedy [wear]\n");
   exit();
 }
 
@@ -115,7 +116,7 @@ main(int argc, char *argv[])
   struct workload *wl;
   struct ftlstat a, b;
   char *policy;
-  int i, k, bad, nchk, h, p;
+  int i, k, bad, nchk, h, p, wear;
 
   if(argc >= 3){
     wl = 0;
@@ -129,6 +130,7 @@ main(int argc, char *argv[])
       exit();
     }
     policy = argv[2];
+    wear = argc >= 4 && strcmp(argv[3], "wear") == 0;
   } else
     usage();
   if(ftlpolicy(policy) < 0)
@@ -160,6 +162,8 @@ main(int argc, char *argv[])
   printf(1, "WAF ");
   printx100(h ? (int)((uint)p * 100 / h) : 100);
   printf(1, " (measured part: %d host writes, %d programs, %d erases)\n", h, p, b.erases - a.erases);
+  if(wear)
+    ftlwear();
 
   bad = 0;
   for(i = 0; i < wl->w; i++){
